@@ -28,7 +28,7 @@
         header {
             border-bottom: 2px solid var(--accent-dim);
             padding-bottom: 20px;
-            margin-bottom: 30px;
+            margin-bottom: 20px;
             display: flex;
             flex-wrap: wrap;
             justify-content: space-between;
@@ -64,8 +64,45 @@
         .admin-only { display: none !important; }
         body.is-admin .admin-only { display: inline-block !important; }
         body.is-admin .controls.admin-only { display: flex !important; }
+
+        .tabs-bar {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            margin-bottom: 20px;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 12px;
+        }
+        @media (max-width: 700px) {
+            .tabs-bar {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+        .tab-btn {
+            background: var(--card-bg);
+            color: var(--text-muted);
+            border: 1px solid var(--border);
+            padding: 10px 12px;
+            font-size: 0.85rem;
+            font-weight: bold;
+            letter-spacing: 1px;
+            text-align: center;
+        }
+        .tab-btn:hover {
+            border-color: var(--accent);
+            color: var(--accent);
+            background: var(--card-bg);
+            box-shadow: none;
+        }
+        .tab-btn.active {
+            background: var(--accent-dim);
+            color: #fff;
+            border-color: var(--accent);
+            box-shadow: 0 0 10px rgba(0, 255, 65, 0.25);
+        }
+
         .search-bar { width: 100%; margin-bottom: 25px; }
-        input[type="text"], textarea {
+        input[type="text"], textarea, select {
             width: 100%;
             background: var(--card-bg);
             border: 1px solid var(--border);
@@ -74,7 +111,7 @@
             font-family: inherit;
             font-size: 0.95rem;
         }
-        input[type="text"]:focus, textarea:focus { outline: none; border-color: var(--accent); }
+        input[type="text"]:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
         .archive-list { display: flex; flex-direction: column; gap: 24px; }
         .record-card {
             background: var(--card-bg);
@@ -211,6 +248,13 @@
         </div>
     </header>
 
+    <div class="tabs-bar">
+        <button type="button" class="tab-btn active" data-tab="docs" onclick="switchTab('docs')">ДОКУМЕНТАЦИЯ</button>
+        <button type="button" class="tab-btn" data-tab="verbus" onclick="switchTab('verbus')">ЗАПИСИ ВЕРБУСА</button>
+        <button type="button" class="tab-btn" data-tab="vortex" onclick="switchTab('vortex')">ЗАПИСИ ВОРТЕКСА</button>
+        <button type="button" class="tab-btn" data-tab="all" onclick="switchTab('all')">ВСЕ ЗАПИСИ</button>
+    </div>
+
     <div class="search-bar">
         <input type="text" id="searchInput" placeholder="Поиск по коду, названию или тексту архива..." oninput="renderRecords()">
     </div>
@@ -243,7 +287,7 @@
                 <tbody>
                     <tr>
                         <td class="help-code">#1. Название</td>
-                        <td>Создает сворачиваемый раздел (работает для любого номера: #1., #2., #3. и т.д.).</td>
+                        <td>Создает сворачиваемый раздел (изначально свернут; работает для #1., #2., #3. и т.д.).</td>
                     </tr>
                     <tr>
                         <td class="help-code">#base.color.(цвет)</td>
@@ -276,6 +320,14 @@
         <div class="modal-content">
             <h2 id="editorTitle">НОВАЯ ЗАПИСЬ В АРХИВ</h2>
             <input type="hidden" id="editId">
+            <div class="form-group">
+                <label>ВКЛАДКА / РАЗДЕЛ АРХИВА</label>
+                <select id="recTab">
+                    <option value="docs">Документация</option>
+                    <option value="verbus">Записи Вербуса</option>
+                    <option value="vortex">Записи Вортекса</option>
+                </select>
+            </div>
             <div class="form-group">
                 <label>КОД / НОМЕР ОБЪЕКТА</label>
                 <input type="text" id="recCode" placeholder="АРХ-001">
@@ -318,6 +370,7 @@
         let records = [];
         let tempAttachments = [];
         let pendingSpoilerEl = null;
+        let currentTab = 'docs';
 
         const isAdmin = new URLSearchParams(window.location.search).get('admin') === '1' || window.location.protocol === 'file:';
 
@@ -332,6 +385,14 @@
             } catch (e) {
                 records = [];
             }
+            renderRecords();
+        }
+
+        function switchTab(tabName) {
+            currentTab = tabName;
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.tab === tabName);
+            });
             renderRecords();
         }
 
@@ -367,6 +428,7 @@
             document.getElementById('spoilerConfirmModal').classList.remove('active');
             pendingSpoilerEl = null;
         }
+
         function parseRecordContent(rawText) {
             let text = rawText || '';
             let baseColor = null;
@@ -422,7 +484,7 @@
             sections.forEach(sec => {
                 const colStyle = secColors[sec.num] ? ' style="--sec-accent: ' + escapeHtml(secColors[sec.num]) + ';"' : '';
                 const bodyHtml = formatInlineSpoilers(escapeHtml(sec.bodyLines.join('\n').trim()));
-                html += '<div class="section-block"' + colStyle + '>' +
+                html += '<div class="section-block collapsed"' + colStyle + '>' +
                     '<button type="button" class="section-toggle" onclick="this.parentElement.classList.toggle(\'collapsed\')">' +
                         '<span>#' + escapeHtml(sec.num) + '. ' + escapeHtml(sec.title) + '</span>' +
                         '<span class="section-arrow">[▼]</span>' +
@@ -439,12 +501,16 @@
             const q = document.getElementById('searchInput').value.toLowerCase();
             listEl.innerHTML = '';
 
-            const filtered = records.filter(r =>
-                (r.code && r.code.toLowerCase().includes(q)) ||
-                (r.title && r.title.toLowerCase().includes(q)) ||
-                (r.status && r.status.toLowerCase().includes(q)) ||
-                (r.content && r.content.toLowerCase().includes(q))
-            );
+            const filtered = records.filter(r => {
+                const recTab = r.tab || 'docs';
+                const tabMatch = (currentTab === 'all') || (recTab === currentTab);
+                if (!tabMatch) return false;
+
+                return (r.code && r.code.toLowerCase().includes(q)) ||
+                       (r.title && r.title.toLowerCase().includes(q)) ||
+                       (r.status && r.status.toLowerCase().includes(q)) ||
+                       (r.content && r.content.toLowerCase().includes(q));
+            });
 
             if (filtered.length === 0) {
                 listEl.innerHTML = '<div class="empty-msg">ЗАПИСИ НЕ НАЙДЕНЫ</div>';
@@ -499,6 +565,7 @@
                 listEl.appendChild(card);
             });
         }
+
         function openHelpModal() { document.getElementById('helpModal').classList.add('active'); }
         function closeModal(id) { document.getElementById(id).classList.remove('active'); }
 
@@ -510,6 +577,7 @@
                 if (!rec) return;
                 titleEl.textContent = 'РЕДАКТИРОВАНИЕ ЗАПИСИ';
                 document.getElementById('editId').value = rec.id;
+                document.getElementById('recTab').value = rec.tab || 'docs';
                 document.getElementById('recCode').value = rec.code || '';
                 document.getElementById('recTitle').value = rec.title || '';
                 document.getElementById('recStatus').value = rec.status || '';
@@ -518,6 +586,7 @@
             } else {
                 titleEl.textContent = 'НОВАЯ ЗАПИСЬ В АРХИВ';
                 document.getElementById('editId').value = '';
+                document.getElementById('recTab').value = (currentTab === 'all') ? 'docs' : currentTab;
                 document.getElementById('recCode').value = 'АРХ-00' + (records.length + 1);
                 document.getElementById('recTitle').value = '';
                 document.getElementById('recStatus').value = '';
@@ -559,6 +628,7 @@
 
         function saveRecord() {
             const idVal = document.getElementById('editId').value;
+            const tab = document.getElementById('recTab').value || 'docs';
             const code = document.getElementById('recCode').value.trim() || 'БЕЗ КОДА';
             const title = document.getElementById('recTitle').value.trim() || 'Без названия';
             const status = document.getElementById('recStatus').value.trim();
@@ -571,7 +641,7 @@
 
             const obj = {
                 id: idVal ? Number(idVal) : Date.now(),
-                code, title, status, content,
+                tab, code, title, status, content,
                 attachments: tempAttachments
             };
 
